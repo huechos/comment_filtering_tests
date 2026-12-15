@@ -69,7 +69,7 @@ Giữ server đang chạy trong một terminal, rồi mở terminal thứ hai t�
 .\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv
 ```
 
-Chương trình gọi trực tiếp API từng model độc lập trên cùng các câu, in tỷ lệ đúng tổng thể và theo từng nhãn, rồi lưu dự đoán chi tiết vào `evaluation_results.csv`. Kết quả Qwen tự động đối chiếu trên trang ViSoBERT không được tính thay cho dự đoán gốc của ViSoBERT. Có thể chọn file kết quả khác bằng `--output`, ví dụ:
+Chương trình gọi trực tiếp API từng model độc lập trên cùng các câu, in tỷ lệ đúng tổng thể/theo từng nhãn, thời gian trung bình, trung vị, nhanh nhất/chậm nhất và thời gian trung bình từ câu thứ hai trở đi; thời gian từng câu được lưu vào `evaluation_results.csv`. Thời gian đo là từ lúc gửi request tới khi nhận kết quả, nên lần đầu có thể gồm thời gian nạp model nếu model chưa được tải vào bộ nhớ. Kết quả Qwen tự động đối chiếu trên trang ViSoBERT không được tính thay cho dự đoán gốc của ViSoBERT. Có thể chọn file kết quả khác bằng `--output`, ví dụ:
 
 ```powershell
 .\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv --output ket_qua.csv
@@ -84,7 +84,9 @@ Kết quả chạy trên bộ 36 câu tổng hợp đi kèm:
 | Qwen3-4B-ViHSD | 12/12 (100%) | 9/12 (75%) | 11/12 (91.67%) | 32/36 (88.89%) |
 | ViSoBERT-v2 | 12/12 (100%) | 2/12 (16.67%) | 5/12 (41.67%) | 19/36 (52.78%) |
 
-Đây chỉ là kết quả trên tập nhỏ do dự án tự tạo, nhãn OFFENSIVE/HATE có thể phụ thuộc cách diễn giải; không đại diện cho tỷ lệ chính xác trên mọi bình luận thực tế. Hãy xem chi tiết dự đoán trong `evaluation_results.csv` và rà soát các dòng sai trước khi kết luận.
+Trong lần chạy đo hiệu suất trên máy phát triển, Qwen trung bình mất 3.03 giây/câu (3.02 giây từ câu thứ hai); ViSoBERT trung bình mất 0.08 giây/câu (0.03 giây từ câu thứ hai). Qwen đã được tải trước khi chạy; request đầu tiên của ViSoBERT mất 1.74 giây do nạp model, nên thời gian thực tế thay đổi tùy model đã được khởi động chưa và cấu hình máy.
+
+Đây chỉ là kết quả trên tập nhỏ do dự án tự tạo, nhãn OFFENSIVE/HATE có thể phụ thuộc cách diễn giải; không đại diện cho tỷ lệ chính xác hoặc hiệu suất trên mọi máy và mọi bình luận thực tế. Hãy xem chi tiết dự đoán và thời gian từng câu trong `evaluation_results.csv`, đồng thời rà soát các dòng sai trước khi kết luận.
 
 ## Kiểm thử
 

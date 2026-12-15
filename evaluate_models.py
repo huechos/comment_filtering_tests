@@ -1,7 +1,9 @@
 import argparse
 import csv
 import json
+import statistics
 import sys
+import time
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -118,8 +120,27 @@ def calculate_metrics(rows, predictions):
         "correct": correct,
         "errors": errors,
         "accuracy": correct / total if total else 0,
+        "average_seconds": 0.0,
+        "first_seconds": 0.0,
+        "average_after_first_seconds": 0.0,
+        "median_seconds": 0.0,
+        "min_seconds": 0.0,
+        "max_seconds": 0.0,
         "per_label": per_label,
     }
+
+
+def add_timing_metrics(metrics, durations):
+    if durations:
+        metrics["average_seconds"] = statistics.mean(durations)
+        metrics["first_seconds"] = durations[0]
+        metrics["average_after_first_seconds"] = (
+            statistics.mean(durations[1:]) if len(durations) > 1 else durations[0]
+        )
+        metrics["median_seconds"] = statistics.median(durations)
+        metrics["min_seconds"] = min(durations)
+        metrics["max_seconds"] = max(durations)
+    return metrics
 
 
 def write_results(path, rows, results):
@@ -127,11 +148,20 @@ def write_results(path, rows, results):
     with output_path.open("w", encoding="utf-8-sig", newline="") as output:
         writer = csv.DictWriter(
             output,
-            fieldnames=("id", "model", "text", "expected", "predicted", "correct", "error"),
+            fieldnames=(
+                "id",
+                "model",
+                "text",
+                "expected",
+                "predicted",
+                "correct",
+                "duration_seconds",
+                "error",
+            ),
         )
         writer.writeheader()
-        for model_key, predictions, errors in results:
-            for row, prediction, error in zip(rows, predictions, errors):
+        for model_key, predictions, errors, durations in results:
+            for row, prediction, error, duration in zip(rows, predictions, errors, durations):
                 writer.writerow(
                     {
                         "id": row["id"],
@@ -140,6 +170,7 @@ def write_results(path, rows, results):
                         "expected": row["expected"],
                         "predicted": prediction or "ERROR",
                         "correct": prediction == row["expected"] if prediction else False,
+                        "duration_seconds": f"{duration:.3f}",
                         "error": error or "",
                     }
                 )
@@ -149,7 +180,13 @@ def write_results(path, rows, results):
 def print_metrics(model_key, metrics):
     print(
         f"{model_key}: {metrics['correct']}/{metrics['total']} đúng "
-        f"({metrics['accuracy'] * 100:.2f}%), lỗi API: {metrics['errors']}"
+        f"({metrics['accuracy'] * 100:.2f}%), lỗi API: {metrics['errors']}; "
+        f"thời gian trung bình: {metrics['average_seconds']:.2f} giây/câu "
+        f"(câu đầu {metrics['first_seconds']:.2f}; "
+        f"từ câu 2: {metrics['average_after_first_seconds']:.2f}) "
+        f"(trung vị {metrics['median_seconds']:.2f}, "
+        f"nhanh nhất {metrics['min_seconds']:.2f}, "
+        f"chậm nhất {metrics['max_seconds']:.2f})"
     )
     for label, stats in metrics["per_label"].items():
         if stats["total"]:
@@ -159,7 +196,10 @@ def print_metrics(model_key, metrics):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(
-        description="Chạy từng bình luận trong CSV qua Qwen và ViSoBERT rồi tính tỷ lệ phân loại đúng."
+        description=(
+            "Chạy từng bình luận qua riêng Qwen và ViSoBERT; "
+            "tính tỷ lệ đúng và thời gian phản hồi."
+        )
     )
     parser.add_argument("csv_file", help="CSV có các cột text,label; cột id là tùy chọn.")
     parser.add_argument("--url", default="http://127.0.0.1:3000", help="Địa chỉ server model.")
@@ -187,8 +227,10 @@ def main(argv=None):
     for model_key in MODEL_KEYS:
         predictions = []
         errors = []
+        durations = []
         print(f"\nĐang chạy {model_key}...", flush=True)
         for index, row in enumerate(rows, start=1):
+            started_at = time.perf_counter()
             try:
                 prediction = request_classification(
                     args.url,
@@ -206,11 +248,13 @@ def main(argv=None):
                 prediction = None
                 error = str(request_error)
                 print(f"  [{index}/{len(rows)}] LỖI API: {error}", flush=True)
+            duration = time.perf_counter() - started_at
             predictions.append(prediction)
             errors.append(error)
+            durations.append(duration)
 
-        metrics = calculate_metrics(rows, predictions)
-        all_results.append((model_key, predictions, errors))
+        metrics = add_timing_metrics(calculate_metrics(rows, predictions), durations)
+        all_results.append((model_key, predictions, errors, durations))
         all_metrics[model_key] = metrics
 
     try:
