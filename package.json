@@ -1,0 +1,9 @@
+{
+  "name": "vietnamese-context-moderation-models",
+  "version": "2.0.0",
+  "private": true,
+  "scripts": {
+    "start": "python model_server.py",
+    "test": "python -m unittest"
+  }
+}

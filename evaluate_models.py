@@ -1,0 +1,230 @@
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, urlopen
+
+
+for output_stream in (sys.stdout, sys.stderr):
+    if hasattr(output_stream, "reconfigure"):
+        output_stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
+MODEL_KEYS = ("qwen", "visobert")
+VALID_LABELS = {"CLEAN", "OFFENSIVE", "HATE"}
+PREDICTION_LABELS = {
+    "safe": "CLEAN",
+    "impolite": "OFFENSIVE",
+    "insult": "HATE",
+    "an toàn / trung tính": "CLEAN",
+    "khiếm nhã / xúc phạm": "OFFENSIVE",
+    "lăng mạ / thù ghét": "HATE",
+}
+
+
+class ClassificationRequestError(Exception):
+    pass
+
+
+def normalize_label(label):
+    value = str(label).strip()
+    upper_value = value.upper()
+    if upper_value in VALID_LABELS:
+        return upper_value
+    return PREDICTION_LABELS.get(value.casefold())
+
+
+def load_dataset(path):
+    rows = []
+    with Path(path).open("r", encoding="utf-8-sig", newline="") as dataset:
+        reader = csv.DictReader(dataset)
+        if not reader.fieldnames or not {"text", "label"}.issubset(reader.fieldnames):
+            raise ValueError("CSV cần có ít nhất hai cột: text,label.")
+
+        for line_number, row in enumerate(reader, start=2):
+            text = (row.get("text") or "").strip()
+            label = normalize_label(row.get("label"))
+            if not text:
+                raise ValueError(f"Dòng {line_number}: cột text đang trống.")
+            if label is None:
+                raise ValueError(
+                    f"Dòng {line_number}: nhãn không hợp lệ; dùng CLEAN, OFFENSIVE hoặc HATE."
+                )
+            rows.append(
+                {
+                    "id": (row.get("id") or str(line_number - 1)).strip(),
+                    "text": text,
+                    "expected": label,
+                }
+            )
+
+    if not rows:
+        raise ValueError("CSV không có dòng bình luận nào để kiểm thử.")
+    return rows
+
+
+def request_classification(base_url, model_key, text, timeout):
+    body = json.dumps({"model": model_key, "text": text}, ensure_ascii=False).encode("utf-8")
+    request = Request(
+        f"{base_url.rstrip('/')}/api/classify",
+        data=body,
+        headers={"Content-Type": "application/json; charset=utf-8"},
+        method="POST",
+    )
+    try:
+        with urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except HTTPError as error:
+        try:
+            detail = json.loads(error.read().decode("utf-8")).get("error", str(error))
+        except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+            detail = str(error)
+        raise ClassificationRequestError(detail) from error
+    except (URLError, TimeoutError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ClassificationRequestError(str(error)) from error
+
+    if not isinstance(payload, dict):
+        raise ClassificationRequestError("API trả về dữ liệu không hợp lệ.")
+    label = normalize_label(payload.get("label"))
+    if label is None:
+        raise ClassificationRequestError(
+            f"API trả về nhãn không hỗ trợ: {payload.get('label', 'trống')}."
+        )
+    return label
+
+
+def calculate_metrics(rows, predictions):
+    total = len(rows)
+    correct = 0
+    errors = 0
+    per_label = {
+        label: {"total": 0, "correct": 0}
+        for label in sorted(VALID_LABELS)
+    }
+
+    for row, prediction in zip(rows, predictions):
+        stats = per_label[row["expected"]]
+        stats["total"] += 1
+        if prediction is None:
+            errors += 1
+        elif prediction == row["expected"]:
+            correct += 1
+            stats["correct"] += 1
+
+    return {
+        "total": total,
+        "correct": correct,
+        "errors": errors,
+        "accuracy": correct / total if total else 0,
+        "per_label": per_label,
+    }
+
+
+def write_results(path, rows, results):
+    output_path = Path(path)
+    with output_path.open("w", encoding="utf-8-sig", newline="") as output:
+        writer = csv.DictWriter(
+            output,
+            fieldnames=("id", "model", "text", "expected", "predicted", "correct", "error"),
+        )
+        writer.writeheader()
+        for model_key, predictions, errors in results:
+            for row, prediction, error in zip(rows, predictions, errors):
+                writer.writerow(
+                    {
+                        "id": row["id"],
+                        "model": model_key,
+                        "text": row["text"],
+                        "expected": row["expected"],
+                        "predicted": prediction or "ERROR",
+                        "correct": prediction == row["expected"] if prediction else False,
+                        "error": error or "",
+                    }
+                )
+    return output_path
+
+
+def print_metrics(model_key, metrics):
+    print(
+        f"{model_key}: {metrics['correct']}/{metrics['total']} đúng "
+        f"({metrics['accuracy'] * 100:.2f}%), lỗi API: {metrics['errors']}"
+    )
+    for label, stats in metrics["per_label"].items():
+        if stats["total"]:
+            rate = stats["correct"] / stats["total"] * 100
+            print(f"  {label}: {stats['correct']}/{stats['total']} đúng ({rate:.2f}%)")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Chạy từng bình luận trong CSV qua Qwen và ViSoBERT rồi tính tỷ lệ phân loại đúng."
+    )
+    parser.add_argument("csv_file", help="CSV có các cột text,label; cột id là tùy chọn.")
+    parser.add_argument("--url", default="http://127.0.0.1:3000", help="Địa chỉ server model.")
+    parser.add_argument("--output", default="evaluation_results.csv", help="CSV lưu từng dự đoán.")
+    parser.add_argument("--timeout", type=int, default=300, help="Thời gian chờ tối đa cho mỗi dự đoán.")
+    args = parser.parse_args(argv)
+
+    try:
+        rows = load_dataset(args.csv_file)
+    except (OSError, UnicodeError, csv.Error, ValueError) as error:
+        parser.error(str(error))
+
+    input_path = Path(args.csv_file).resolve()
+    output_path = Path(args.output).resolve()
+    if input_path == output_path:
+        parser.error("File kết quả không được trùng với file CSV đầu vào.")
+    if args.timeout <= 0:
+        parser.error("--timeout phải lớn hơn 0.")
+
+    print(f"Đọc {len(rows)} bình luận từ {args.csv_file}.")
+    print("Mỗi model được gọi trực tiếp riêng; kết quả Qwen đối chiếu trên giao diện không được tính.")
+    all_results = []
+    all_metrics = {}
+
+    for model_key in MODEL_KEYS:
+        predictions = []
+        errors = []
+        print(f"\nĐang chạy {model_key}...", flush=True)
+        for index, row in enumerate(rows, start=1):
+            try:
+                prediction = request_classification(
+                    args.url,
+                    model_key,
+                    row["text"],
+                    args.timeout,
+                )
+                error = ""
+                marker = "đúng" if prediction == row["expected"] else "sai"
+                print(
+                    f"  [{index}/{len(rows)}] {prediction} (chuẩn {row['expected']}) — {marker}",
+                    flush=True,
+                )
+            except ClassificationRequestError as request_error:
+                prediction = None
+                error = str(request_error)
+                print(f"  [{index}/{len(rows)}] LỖI API: {error}", flush=True)
+            predictions.append(prediction)
+            errors.append(error)
+
+        metrics = calculate_metrics(rows, predictions)
+        all_results.append((model_key, predictions, errors))
+        all_metrics[model_key] = metrics
+
+    try:
+        saved_path = write_results(args.output, rows, all_results)
+    except OSError as error:
+        print(f"Không thể lưu CSV kết quả: {error}", file=sys.stderr)
+        return 1
+
+    print("\n=== KẾT QUẢ SO SÁNH ===")
+    print_metrics("Qwen", all_metrics["qwen"])
+    print_metrics("ViSoBERT", all_metrics["visobert"])
+    print(f"\nChi tiết dự đoán đã lưu tại: {saved_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

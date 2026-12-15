@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Qwen3-4B | Phân tích ngữ cảnh</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app" data-model="qwen">
+    <a class="back-link" href="/">← So sánh mô hình</a>
+    <header class="hero">
+      <div>
+        <p class="eyebrow">MÔ HÌNH SINH · CHẠY CỤC BỘ</p>
+        <h1>Qwen3-4B</h1>
+        <p class="intro">Đọc cả câu và giải thích nhận định. Dùng GPU lượng tử hóa 4-bit nếu máy hỗ trợ; nếu không có GPU phù hợp sẽ chạy CPU chậm hơn. Trang báo thời gian thực tế.</p>
+      </div>
+      <span class="mode-badge" id="modelStatus">Chưa tải model</span>
+    </header>
+    <section class="composer" aria-labelledby="inputTitle">
+      <label id="inputTitle" for="messageInput">Nhập nội dung cần phân tích</label>
+      <textarea id="messageInput" rows="5" maxlength="2000" placeholder="Ví dụ: Mẹ bạn có bao giờ thấy buồn vì sinh ra bạn không?"></textarea>
+      <div class="composer-footer">
+        <span id="charCount">0 / 2000</span>
+        <button id="analyzeButton" type="button">Phân tích bằng Qwen</button>
+      </div>
+    </section>
+    <section id="result" class="result hidden" aria-live="polite">
+      <div class="result-heading">
+        <div>
+          <p class="result-label">NHẬN ĐỊNH CỦA QWEN</p>
+          <h2 id="resultTitle"></h2>
+        </div>
+        <span id="confidence" class="confidence"></span>
+      </div>
+      <p id="resultReason" class="reason"></p>
+      <div id="matches" class="matches"></div>
+    </section>
+    <p class="privacy-note">Mô hình Qwen3-4B đã được tinh chỉnh trên dữ liệu kiểm duyệt tiếng Việt. Đây là dự đoán của mô hình, không phải kết luận tuyệt đối. Nếu model không trả về định dạng đúng, ứng dụng sẽ thử lại một lần và báo lỗi rõ ràng thay vì gán nhãn sai.</p>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

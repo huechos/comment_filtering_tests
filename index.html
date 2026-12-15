@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>So sánh mô hình phân loại tiếng Việt</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="app">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">THỬ NGHIỆM MÔ HÌNH MÃ NGUỒN MỞ</p>
+        <h1>So sánh cách hiểu câu</h1>
+        <p class="intro">Cùng một câu, thử với hai mô hình tiếng Việt chạy cục bộ trên máy bạn.</p>
+      </div>
+    </header>
+    <section class="model-grid" aria-label="Chọn mô hình">
+      <a class="model-card" href="/qwen.html">
+        <span class="model-tag">MÔ HÌNH SINH</span>
+        <h2>Qwen3-4B</h2>
+        <p>Đưa ra nhãn cùng lời giải thích theo ngữ cảnh. Cần nhiều bộ nhớ và có thể chậm trên CPU.</p>
+        <span class="model-link">Mở trang Qwen <span aria-hidden="true">→</span></span>
+      </a>
+      <a class="model-card" href="/visobert.html">
+        <span class="model-tag">MÔ HÌNH PHÂN LOẠI</span>
+        <h2>ViSoBERT-v2</h2>
+        <p>Phân loại nhanh; nếu dự đoán CLEAN, tự động nhờ Qwen kiểm tra thêm ý nghĩa và ngữ cảnh.</p>
+        <span class="model-link">Mở trang ViSoBERT <span aria-hidden="true">→</span></span>
+      </a>
+    </section>
+    <p class="privacy-note">Nội dung bạn nhập được xử lý trên máy này; không gửi tới dịch vụ AI bên ngoài.</p>
+  </main>
+</body>
+</html>
