@@ -87,6 +87,14 @@ class ModelResultTests(unittest.TestCase):
         self.assertEqual(result, expected)
         self.assertEqual(generate.call_count, 2)
 
+    @patch("model_server.load_model", return_value=(object(), object()))
+    @patch("model_server._generate_qwen")
+    def test_qwen_uses_selected_sensitivity(self, generate, _load):
+        """Truyền mức nhận diện đã chọn vào prompt Qwen."""
+        generate.return_value = {"label": "safe", "title": "", "reason": "", "confidence": None, "evidence": []}
+        _classify("qwen", "Bình luận kiểm thử", sensitivity="strict")
+        self.assertEqual(generate.call_args.kwargs["sensitivity"], "strict")
+
     @patch("model_server.classify", side_effect=QwenOutputError("invalid model output"))
     def test_invalid_model_output_is_not_reported_as_bad_request_json(self, _classify):
         """Lỗi từ model phải thành HTTP 503, không bị nhầm là JSON request sai."""
@@ -131,6 +139,30 @@ class ModelResultTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=5)
 
+    @patch("model_server.classify")
+    def test_api_rejects_unknown_sensitivity(self, classify_mock):
+        """Từ chối mức nhận diện ngoài ba lựa chọn trước khi gọi model."""
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            request = Request(
+                f"http://127.0.0.1:{server.server_port}/api/classify",
+                data=json.dumps(
+                    {"model": "qwen", "text": "Bình luận", "sensitivity": "unknown"}
+                ).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(HTTPError) as response:
+                urlopen(request, timeout=5)
+            self.assertEqual(response.exception.code, 400)
+            classify_mock.assert_not_called()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
     def test_status_endpoint_and_progress_script_are_available(self):
         """Cung cấp trạng thái tải model và script tiến trình cho giao diện."""
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -155,6 +187,17 @@ class ModelResultTests(unittest.TestCase):
         """Ánh xạ đúng xác suất ba lớp ViHSD sang nhãn giao diện."""
         self.assertEqual(map_visobert_result([0.1, 0.8, 0.1])["label"], "impolite")
         self.assertEqual(map_visobert_result([0.1, 0.1, 0.8])["label"], "insult")
+
+    def test_visobert_sensitivity_changes_clean_boundary(self):
+        """Mức nghiêm nới và mức thoáng siết quyết định giữa CLEAN và xúc phạm."""
+        probabilities = [0.4, 0.35, 0.25]
+        self.assertEqual(map_visobert_result(probabilities, "strict")["label"], "impolite")
+        self.assertEqual(map_visobert_result(probabilities, "balanced")["label"], "safe")
+        self.assertEqual(map_visobert_result(probabilities, "lenient")["label"], "safe")
+
+        probabilities = [0.35, 0.4, 0.25]
+        self.assertEqual(map_visobert_result(probabilities, "balanced")["label"], "impolite")
+        self.assertEqual(map_visobert_result(probabilities, "lenient")["label"], "safe")
 
     def test_visobert_requires_three_scores(self):
         """Báo lỗi nếu ViSoBERT không trả về đủ ba xác suất lớp."""

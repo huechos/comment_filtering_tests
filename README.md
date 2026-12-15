@@ -38,6 +38,16 @@ Khi chạy `npm start`, giao diện mở được ngay trong lúc server tự đ
 
 Lưu ý: hiện tại Qwen được gọi tự động cho dự đoán CLEAN của ViSoBERT; giao diện chưa có nút tắt bước đối chiếu này. Kết quả phụ của Qwen vẫn không được xem là nhãn gốc ViSoBERT.
 
+### Mức độ nhận diện
+
+Trên trang Qwen và ViSoBERT, chọn **Nghiêm**, **Cân bằng** hoặc **Thoáng** trước khi phân loại. Mặc định là **Cân bằng**; ViSoBERT giữ cách chọn lớp cao xác suất nhất.
+
+- **Nghiêm**: Qwen được nhắc chú ý hơn tới công kích gián tiếp; ViSoBERT có thể chọn OFFENSIVE/HATE khi xác suất lớp đó đạt ít nhất 75% xác suất CLEAN.
+- **Cân bằng**: Qwen dùng hướng dẫn trung tính; ViSoBERT chọn lớp có xác suất cao nhất như trước.
+- **Thoáng**: Qwen chỉ gắn nhãn xấu khi công kích rõ; ViSoBERT chỉ chọn OFFENSIVE/HATE khi xác suất cao nhất trong hai lớp đó đạt ít nhất 125% xác suất CLEAN.
+
+Ngưỡng ViSoBERT là quy tắc điều chỉnh quyết định, không phải hiệu chuẩn mới cho model. Qwen không trả về xác suất tin cậy; mức của nó được áp dụng qua hướng dẫn prompt nên kết quả có thể dao động. Nghiêm hơn có thể tăng nhận diện nhưng cũng tăng gắn nhãn nhầm; hãy so sánh các mức trên tập CSV đã gán nhãn.
+
 ## So sánh tỷ lệ phân loại đúng
 
 Không thể suy ra tỷ lệ phân loại đúng từ một vài câu thử nghiệm hoặc từ phần trăm độ tin cậy của ViSoBERT. Muốn so sánh công bằng, hãy dùng cùng một tập bình luận tiếng Việt đã được gán nhãn đúng bởi con người:
@@ -69,15 +79,16 @@ Giữ server đang chạy trong một terminal, rồi mở terminal thứ hai t�
 .\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv
 ```
 
-Chương trình gọi trực tiếp riêng từng model trên cùng các câu, in tỷ lệ đúng và thời gian phản hồi; thời gian từng câu được lưu vào `evaluation_results.csv`. Mặc định chạy cả Qwen và ViSoBERT. Thời gian đo gồm cả thời gian nạp model nếu model chưa được tải. Kết quả Qwen đối chiếu trên trang ViSoBERT không thay thế nhãn gốc của ViSoBERT trong benchmark. Có thể chọn file kết quả khác bằng `--output`, ví dụ:
+Chương trình gọi trực tiếp riêng từng model trên cùng các câu, in tỷ lệ đúng và thời gian phản hồi; thời gian từng câu được lưu vào `evaluation_results.csv`, kèm mức nhận diện đã chọn. Mặc định chạy cả Qwen và ViSoBERT ở mức `balanced`. Thời gian đo gồm cả thời gian nạp model nếu model chưa được tải. Kết quả Qwen đối chiếu trên trang ViSoBERT không thay thế nhãn gốc của ViSoBERT trong benchmark. Có thể chọn mức khác và file kết quả riêng:
 
 ```powershell
-.\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv --output ket_qua.csv
+.\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv --sensitivity strict --output ket_qua_nghiem.csv
+.\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv --sensitivity lenient --output ket_qua_thoang.csv
 ```
 
 Mỗi câu được gửi tới cả hai model; 36 câu tương ứng 72 lượt gọi. Nếu một lần gọi API cục bộ lỗi, lỗi được ghi vào file kết quả và tính là chưa phân loại đúng. CSV đầu vào cần có các cột `text` và `label`; `id` là tùy chọn. Nhãn chuẩn hỗ trợ: `CLEAN`, `OFFENSIVE`, `HATE`.
 
-Kết quả chạy trên bộ 36 câu tổng hợp đi kèm:
+Kết quả benchmark cũ trên bộ 36 câu tổng hợp đi kèm (được đo trước khi thêm lựa chọn mức độ):
 
 | Mô hình | CLEAN | OFFENSIVE | HATE | Tổng |
 |---|---:|---:|---:|---:|

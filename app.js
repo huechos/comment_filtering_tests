@@ -1,6 +1,7 @@
 const app = document.querySelector("[data-model]");
 const model = app.dataset.model;
 const input = document.querySelector("#messageInput");
+const sensitivitySelect = document.querySelector("#sensitivitySelect");
 const button = document.querySelector("#analyzeButton");
 const charCount = document.querySelector("#charCount");
 const result = document.querySelector("#result");
@@ -16,12 +17,17 @@ const contextConfidence = document.querySelector("#contextConfidence");
 const contextComparison = document.querySelector("#contextComparison");
 const contextEvidence = document.querySelector("#contextEvidence");
 let qwenDevice = "cpu";
+const sensitivityNames = {
+  strict: "Nghiêm",
+  balanced: "Cân bằng",
+  lenient: "Thoáng"
+};
 
-async function requestClassification(modelKey, text) {
+async function requestClassification(modelKey, text, sensitivity) {
   const response = await fetch("/api/classify", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model: modelKey, text })
+    body: JSON.stringify({ model: modelKey, text, sensitivity })
   });
   const payload = await response.json();
   if (!response.ok) {
@@ -45,6 +51,7 @@ function renderEvidence(container, phrases) {
 
 async function analyze() {
   const text = input.value.trim();
+  const sensitivity = sensitivitySelect.value;
   if (!text) {
     input.focus();
     return;
@@ -65,12 +72,12 @@ async function analyze() {
   }, 1000);
 
   try {
-    const payload = await requestClassification(model, text);
+    const payload = await requestClassification(model, text, sensitivity);
 
     const elapsed = ((performance.now() - startedAt) / 1000).toFixed(1);
     result.className = `result ${payload.label}`;
     resultTitle.textContent = payload.title;
-    resultReason.textContent = `${payload.reason} (Thời gian: ${elapsed} giây.)`;
+    resultReason.textContent = `${payload.reason} (Mức độ: ${sensitivityNames[sensitivity]}; thời gian: ${elapsed} giây.)`;
     confidence.textContent = payload.confidence == null
       ? "Không có xác suất"
       : `Độ tin cậy: ${(payload.confidence * 100).toFixed(1)}%`;
@@ -89,7 +96,7 @@ async function analyze() {
         ? "Đã nhận diện cách viết mã hướng tới người nghe; Qwen đang kiểm tra câu gốc để đối chiếu."
         : "ViSoBERT dự đoán CLEAN; Qwen đang kiểm tra xem câu có hàm ý xúc phạm hay không.";
       try {
-        const contextual = await requestClassification("qwen", text);
+        const contextual = await requestClassification("qwen", text, sensitivity);
         const contextElapsed = ((performance.now() - contextStartedAt) / 1000).toFixed(1);
         const useContextAssessment = contextual.label === "safe" && payload.contextual_assessment;
         const finalAssessment = useContextAssessment ? payload.contextual_assessment : contextual;
@@ -144,6 +151,8 @@ input.addEventListener("input", () => {
   updateQwenLink();
 });
 
+sensitivitySelect.addEventListener("change", updateQwenLink);
+
 input.addEventListener("keydown", event => {
   if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
     analyze();
@@ -155,11 +164,15 @@ button.addEventListener("click", analyze);
 function updateQwenLink() {
   const qwenLink = document.querySelector("#qwenLink");
   if (qwenLink) {
-    qwenLink.href = `/qwen.html?text=${encodeURIComponent(input.value)}`;
+    qwenLink.href = `/qwen.html?text=${encodeURIComponent(input.value)}&sensitivity=${sensitivitySelect.value}`;
   }
 }
 
 const initialText = new URLSearchParams(window.location.search).get("text");
+const initialSensitivity = new URLSearchParams(window.location.search).get("sensitivity");
+if (Object.prototype.hasOwnProperty.call(sensitivityNames, initialSensitivity)) {
+  sensitivitySelect.value = initialSensitivity;
+}
 if (initialText) {
   input.value = initialText.slice(0, 2000);
   charCount.textContent = `${input.value.length} / 2000`;

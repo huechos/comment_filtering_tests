@@ -1,6 +1,11 @@
 """Kiểm thử các hàm chuẩn hóa nhãn và tính kết quả trong evaluate_models."""
 
+import csv
+import json
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 from evaluate_models import (
     MODEL_KEYS,
@@ -8,6 +13,8 @@ from evaluate_models import (
     calculate_metrics,
     load_dataset,
     normalize_label,
+    request_classification,
+    write_results,
 )
 
 
@@ -24,6 +31,39 @@ class EvaluationHelperTests(unittest.TestCase):
     def test_benchmark_includes_both_local_models(self):
         """Đảm bảo benchmark mặc định chỉ gồm Qwen và ViSoBERT cục bộ."""
         self.assertEqual(MODEL_KEYS, ("qwen", "visobert"))
+
+    @patch("evaluate_models.urlopen")
+    def test_request_sends_selected_sensitivity(self, open_url):
+        """Gửi mức nhận diện đã chọn tới API phân loại."""
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"label":"safe"}'
+        open_url.return_value = response
+
+        result = request_classification(
+            "http://127.0.0.1:3000",
+            "qwen",
+            "Bình luận kiểm thử",
+            10,
+            "strict",
+        )
+
+        request = open_url.call_args.args[0]
+        payload = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(payload["sensitivity"], "strict")
+        self.assertEqual(result, "CLEAN")
+
+    def test_results_csv_records_selected_sensitivity(self):
+        """Ghi lại mức nhận diện để kết quả benchmark có thể tái lập."""
+        rows = [{"id": "1", "text": "Bình luận", "expected": "CLEAN"}]
+        results = [("qwen", ["CLEAN"], [""], [0.25])]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            output_path = Path(temp_dir) / "results.csv"
+            write_results(output_path, rows, results, "strict")
+            with output_path.open("r", encoding="utf-8-sig", newline="") as output:
+                row = next(csv.DictReader(output))
+
+        self.assertEqual(row["sensitivity"], "strict")
 
     def test_counts_api_errors_as_incorrect_and_reports_per_label(self):
         """Lỗi API phải bị tính là chưa đúng và vẫn được thống kê theo lớp chuẩn."""

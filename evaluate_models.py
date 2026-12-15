@@ -10,6 +10,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from model_server import SENSITIVITY_LEVELS
+
 
 for output_stream in (sys.stdout, sys.stderr):
     if hasattr(output_stream, "reconfigure"):
@@ -76,9 +78,12 @@ def load_dataset(path):
     return rows
 
 
-def request_classification(base_url, model_key, text, timeout):
+def request_classification(base_url, model_key, text, timeout, sensitivity="balanced"):
     """Gửi một bình luận tới đúng một model và trả về nhãn chuẩn hóa."""
-    body = json.dumps({"model": model_key, "text": text}, ensure_ascii=False).encode("utf-8")
+    body = json.dumps(
+        {"model": model_key, "text": text, "sensitivity": sensitivity},
+        ensure_ascii=False,
+    ).encode("utf-8")
     request = Request(
         f"{base_url.rstrip('/')}/api/classify",
         data=body,
@@ -156,8 +161,8 @@ def add_timing_metrics(metrics, durations):
     return metrics
 
 
-def write_results(path, rows, results):
-    """Lưu một dòng cho mỗi cặp model/bình luận, gồm nhãn và thời gian phản hồi."""
+def write_results(path, rows, results, sensitivity):
+    """Lưu dự đoán, thời gian phản hồi và mức nhận diện đã dùng."""
     output_path = Path(path)
     with output_path.open("w", encoding="utf-8-sig", newline="") as output:
         writer = csv.DictWriter(
@@ -165,6 +170,7 @@ def write_results(path, rows, results):
             fieldnames=(
                 "id",
                 "model",
+                "sensitivity",
                 "text",
                 "expected",
                 "predicted",
@@ -180,6 +186,7 @@ def write_results(path, rows, results):
                     {
                         "id": row["id"],
                         "model": model_key,
+                        "sensitivity": sensitivity,
                         "text": row["text"],
                         "expected": row["expected"],
                         "predicted": prediction or "ERROR",
@@ -228,6 +235,12 @@ def main(argv=None):
         default=list(MODEL_KEYS),
         help="Chỉ chạy một số model; mặc định chạy Qwen và ViSoBERT.",
     )
+    parser.add_argument(
+        "--sensitivity",
+        choices=SENSITIVITY_LEVELS,
+        default="balanced",
+        help="Mức nhận diện dùng cho cả hai model (mặc định: balanced).",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -242,6 +255,7 @@ def main(argv=None):
     if args.timeout <= 0:
         parser.error("--timeout phải lớn hơn 0.")
     print(f"Đọc {len(rows)} bình luận từ {args.csv_file}.")
+    print(f"Mức nhận diện: {args.sensitivity}.")
     print("Mỗi model được gọi trực tiếp riêng; kết quả đối chiếu phụ trên giao diện không được tính.")
     all_results = []
     all_metrics = {}
@@ -260,6 +274,7 @@ def main(argv=None):
                     model_key,
                     row["text"],
                     args.timeout,
+                    args.sensitivity,
                 )
                 error = ""
                 marker = "đúng" if prediction == row["expected"] else "sai"
@@ -282,7 +297,7 @@ def main(argv=None):
         all_metrics[model_key] = metrics
 
     try:
-        saved_path = write_results(args.output, rows, all_results)
+        saved_path = write_results(args.output, rows, all_results, args.sensitivity)
     except OSError as error:
         print(f"Không thể lưu CSV kết quả: {error}", file=sys.stderr)
         return 1
