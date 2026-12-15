@@ -64,6 +64,50 @@ body {
 .model-link { margin-top: auto; font-weight: 800; }
 .privacy-note { margin: 18px 2px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 
+.model-load-status {
+  margin: 0 0 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(18, 26, 46, .92);
+}
+.model-load-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.model-load-summary { color: var(--muted); font-size: 14px; }
+.model-load-progress {
+  position: relative;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--panel-2);
+}
+.model-load-progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+  transition: width .3s ease;
+}
+.model-load-progress.is-loading::after {
+  position: absolute;
+  inset: 0 auto 0 -30%;
+  width: 30%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, .48), transparent);
+  animation: model-load-sweep 1.2s ease-in-out infinite;
+  content: "";
+}
+.model-load-details { margin: 9px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.model-load-status[data-state="ready"] .model-load-summary { color: var(--safe); }
+.model-load-status[data-state="error"] .model-load-summary { color: var(--insult); }
+@keyframes model-load-sweep {
+  to { transform: translateX(440%); }
+}
+
 .eyebrow, .result-label {
   margin: 0 0 6px;
   color: var(--accent);
@@ -168,8 +212,14 @@ button:focus-visible { outline: 3px solid rgba(124, 140, 255, .35); outline-offs
 @media (max-width: 620px) {
   .app { padding-top: 28px; }
   .hero, .examples { align-items: flex-start; }
+  .model-load-heading { align-items: flex-start; flex-direction: column; gap: 6px; }
   .examples { flex-direction: column; }
   .example-grid { width: 100%; grid-template-columns: 1fr; }
   .model-grid { grid-template-columns: 1fr; }
   .mode-badge { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-load-progress-fill { transition: none; }
+  .model-load-progress.is-loading::after { animation: none; opacity: .5; }
 }

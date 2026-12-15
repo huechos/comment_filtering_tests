@@ -10,11 +10,21 @@
   <main class="app">
     <header class="hero">
       <div>
-        <p class="eyebrow">THỬ NGHIỆM MÔ HÌNH MÃ NGUỒN MỞ</p>
+        <p class="eyebrow">THỬ NGHIỆM 2 MÔ HÌNH PHÂN LOẠI</p>
         <h1>So sánh cách hiểu câu</h1>
-        <p class="intro">Cùng một câu, thử với hai mô hình tiếng Việt chạy cục bộ trên máy bạn.</p>
+        <p class="intro">Chạy riêng Qwen và ViSoBERT trên cùng một bình luận; cả hai model đều chạy cục bộ.</p>
       </div>
     </header>
+    <section id="modelLoadStatus" class="model-load-status" aria-live="polite" data-state="starting">
+      <div class="model-load-heading">
+        <strong>Trạng thái model cục bộ</strong>
+        <span class="model-load-summary">Đang kết nối với máy chủ…</span>
+      </div>
+      <div class="model-load-progress" role="progressbar" aria-label="Tiến trình tải Qwen và ViSoBERT" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="model-load-progress-fill"></div>
+      </div>
+      <p class="model-load-details">Đang kiểm tra tiến trình tải model.</p>
+    </section>
     <section class="model-grid" aria-label="Chọn mô hình">
       <a class="model-card" href="/qwen.html">
         <span class="model-tag">MÔ HÌNH SINH</span>
@@ -29,7 +39,8 @@
         <span class="model-link">Mở trang ViSoBERT <span aria-hidden="true">→</span></span>
       </a>
     </section>
-    <p class="privacy-note">Nội dung bạn nhập được xử lý trên máy này; không gửi tới dịch vụ AI bên ngoài.</p>
+    <p class="privacy-note">Nội dung bình luận được xử lý cục bộ trên máy của bạn.</p>
   </main>
+  <script defer src="startup.js"></script>
 </body>
 </html>

@@ -5,13 +5,13 @@
 - **Qwen3-4B-ViHSD** (`vominhmanh/qwen3-4b-vihsd`): phân tích ngữ cảnh và trả về nhãn, giải thích cùng bằng chứng.
 - **ViSoBERT-v2** (`nd-khoa/vihsd-uit-visobert-v2`): phân loại theo ba lớp CLEAN, OFFENSIVE, HATE và trả về xác suất lớp.
 
-Hai mô hình được tải từ Hugging Face và lưu trong cache cục bộ; nội dung nhập vào không được gửi tới dịch vụ AI bên ngoài. ViSoBERT-v2 được chọn thay cho PhoBERT vì có nhãn đầu ra và tài liệu rõ ràng; model này có giấy phép MIT.
+Hai mô hình được tải từ Hugging Face và lưu trong cache cục bộ; nội dung nhập vào không được gửi tới dịch vụ AI bên ngoài. ViSoBERT-v2 có giấy phép MIT.
 
 ## Cài đặt và khởi động
 
 - Python 3.10 trở lên.
 - RAM 16 GB khuyến nghị.
-- Khoảng 10 GB dung lượng trống để tải Qwen3-4B và ViSoBERT-v2.
+- Khoảng 10 GB dung lượng trống để tải hai model cục bộ Qwen3-4B và ViSoBERT-v2.
 - Qwen dùng NVIDIA GPU với lượng tử hóa 4-bit nếu CUDA khả dụng; nếu không, model tự chạy CPU (có thể chậm).
 - Cài CUDA-enabled PyTorch và bitsandbytes theo `requirements.txt`; cần NVIDIA GPU có khoảng 4 GB VRAM trở lên để thử chế độ 4-bit.
 - Trên RTX 4060 Laptop GPU của máy thử, Qwen mất khoảng 44 giây ở lần chạy đầu và 12 giây ở lần tiếp theo; tốc độ thực tế thay đổi theo GPU/CPU và tình trạng máy.
@@ -28,19 +28,19 @@ Khởi động server:
 npm start
 ```
 
-Mở `http://127.0.0.1:3000`. Model được tải tự động từ Hugging Face khi cần thiết, lần đầu có thể mất một lúc.
+Khi chạy `npm start`, giao diện mở được ngay trong lúc server tự động tải/nạp Qwen và ViSoBERT. Trang chính hiển thị thanh tiến trình theo số model đã hoàn tất, tên model đang tải và thông báo **Tải model thành công** khi cả hai sẵn sàng; terminal cũng hiển thị tiến trình checkpoint. Lần đầu cần Internet để tải model. Các lần sau dùng cache cục bộ nhưng vẫn cần chờ nạp vào RAM/GPU.
 
 ## Chạy từng mô hình riêng
 
 1. Mở `http://127.0.0.1:3000/qwen.html`, nhập bình luận và bấm **Phân tích bằng Qwen** để xem kết quả riêng của Qwen.
 2. Mở `http://127.0.0.1:3000/visobert.html`, nhập cùng bình luận và bấm **Phân loại và kiểm tra ngữ cảnh**. Kết quả gốc ViSoBERT được hiển thị riêng. Nếu ViSoBERT dự đoán CLEAN, ứng dụng tự gọi Qwen để kiểm tra ngữ cảnh; đây là bước đối chiếu bổ sung, không thay thế hay gộp vào nhãn gốc ViSoBERT.
-3. So sánh nhãn gốc của hai mô hình, không dùng kết quả đối chiếu Qwen trên trang ViSoBERT thay cho kết quả riêng của ViSoBERT. Có thể mở hai trang ở hai tab và nhập cùng một nội dung.
+3. So sánh nhãn gốc của hai mô hình. Có thể mở hai trang ở các tab riêng và nhập cùng một nội dung.
 
-Lưu ý: hiện tại Qwen được gọi tự động cho dự đoán CLEAN của ViSoBERT; giao diện chưa có nút tắt bước đối chiếu này.
+Lưu ý: hiện tại Qwen được gọi tự động cho dự đoán CLEAN của ViSoBERT; giao diện chưa có nút tắt bước đối chiếu này. Kết quả phụ của Qwen vẫn không được xem là nhãn gốc ViSoBERT.
 
 ## So sánh tỷ lệ phân loại đúng
 
-Chưa có tỷ lệ thành công chung được đo cho hai mô hình trong dự án. Không thể suy ra tỷ lệ phân loại đúng từ một vài câu thử nghiệm hoặc từ phần trăm độ tin cậy của ViSoBERT. Muốn so sánh công bằng, hãy dùng cùng một tập bình luận tiếng Việt đã được gán nhãn đúng bởi con người:
+Không thể suy ra tỷ lệ phân loại đúng từ một vài câu thử nghiệm hoặc từ phần trăm độ tin cậy của ViSoBERT. Muốn so sánh công bằng, hãy dùng cùng một tập bình luận tiếng Việt đã được gán nhãn đúng bởi con người:
 
 | Mô hình | Số câu kiểm thử | Số câu phân loại đúng | Tỷ lệ đúng |
 |---|---:|---:|---:|
@@ -69,13 +69,13 @@ Giữ server đang chạy trong một terminal, rồi mở terminal thứ hai t�
 .\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv
 ```
 
-Chương trình gọi trực tiếp API từng model độc lập trên cùng các câu, in tỷ lệ đúng tổng thể/theo từng nhãn, thời gian trung bình, trung vị, nhanh nhất/chậm nhất và thời gian trung bình từ câu thứ hai trở đi; thời gian từng câu được lưu vào `evaluation_results.csv`. Thời gian đo là từ lúc gửi request tới khi nhận kết quả, nên lần đầu có thể gồm thời gian nạp model nếu model chưa được tải vào bộ nhớ. Kết quả Qwen tự động đối chiếu trên trang ViSoBERT không được tính thay cho dự đoán gốc của ViSoBERT. Có thể chọn file kết quả khác bằng `--output`, ví dụ:
+Chương trình gọi trực tiếp riêng từng model trên cùng các câu, in tỷ lệ đúng và thời gian phản hồi; thời gian từng câu được lưu vào `evaluation_results.csv`. Mặc định chạy cả Qwen và ViSoBERT. Thời gian đo gồm cả thời gian nạp model nếu model chưa được tải. Kết quả Qwen đối chiếu trên trang ViSoBERT không thay thế nhãn gốc của ViSoBERT trong benchmark. Có thể chọn file kết quả khác bằng `--output`, ví dụ:
 
 ```powershell
 .\.venv\Scripts\python.exe evaluate_models.py test_comments_vi.csv --output ket_qua.csv
 ```
 
-Mỗi câu được gửi tới cả hai model; lần đầu tải model và chạy đủ 36 câu có thể mất vài phút, đặc biệt với Qwen. Nếu một lần gọi API lỗi, lỗi được ghi vào file kết quả và tính là chưa phân loại đúng trong tỷ lệ tổng thể. CSV đầu vào cần có các cột `text` và `label`; `id` là tùy chọn. Nhãn chuẩn hỗ trợ: `CLEAN`, `OFFENSIVE`, `HATE`.
+Mỗi câu được gửi tới cả hai model; 36 câu tương ứng 72 lượt gọi. Nếu một lần gọi API cục bộ lỗi, lỗi được ghi vào file kết quả và tính là chưa phân loại đúng. CSV đầu vào cần có các cột `text` và `label`; `id` là tùy chọn. Nhãn chuẩn hỗ trợ: `CLEAN`, `OFFENSIVE`, `HATE`.
 
 Kết quả chạy trên bộ 36 câu tổng hợp đi kèm:
 
@@ -96,7 +96,7 @@ npm test
 
 ## Giới hạn
 
-Đây là hai mô hình đã được huấn luyện/tinh chỉnh trên bộ dữ liệu kiểm duyệt, không phải mô hình đã được huấn luyện trên mọi câu tiếng Việt. Với ViSoBERT, ứng dụng chỉ diễn giải `44` thành `tự tử` khi cấu trúc câu cho thấy lời đề nghị hướng tới người nghe; mã số và câu thảo luận trung tính được giữ nguyên. Vì checkpoint ViSoBERT vẫn có thể gắn CLEAN cho câu đã giải nghĩa, ứng dụng giữ nhãn gốc riêng và hiển thị cảnh báo ngữ cảnh có giải thích; Qwen cũng được hướng dẫn nhận biết cách viết này và phân biệt với thảo luận trung tính. Các dự đoán CLEAN khác trên trang ViSoBERT tiếp tục được Qwen kiểm tra lần hai. Bước kiểm tra này có thể chậm; nếu Qwen lỗi, cảnh báo ngữ cảnh đã nhận diện vẫn được giữ, nếu có. Nhãn ViHSD không trùng hoàn toàn với “an toàn/khiếm nhã/lăng mạ”. Qwen thử lại một lần nếu đầu ra không đúng cấu trúc; nếu vẫn không hợp lệ, ứng dụng báo lỗi thay vì đoán nhãn. Kết quả không thay thế đánh giá của con người.
+Các model đã huấn luyện/tinh chỉnh trên dữ liệu giới hạn, không bao quát mọi câu tiếng Việt. Với ViSoBERT, ứng dụng chỉ diễn giải `44` thành `tự tử` khi cấu trúc câu cho thấy lời đề nghị hướng tới người nghe; mã số và câu thảo luận trung tính được giữ nguyên. Vì checkpoint ViSoBERT vẫn có thể gắn CLEAN cho câu đã giải nghĩa, ứng dụng giữ nhãn gốc riêng và hiển thị cảnh báo ngữ cảnh có giải thích; Qwen cũng được hướng dẫn nhận biết cách viết này và phân biệt với thảo luận trung tính. Các dự đoán CLEAN khác trên trang ViSoBERT tiếp tục được Qwen kiểm tra lần hai. Bước kiểm tra này có thể chậm; nếu Qwen lỗi, cảnh báo ngữ cảnh đã nhận diện vẫn được giữ, nếu có. Nhãn ViHSD không trùng hoàn toàn với “an toàn/khiếm nhã/lăng mạ”. Qwen thử lại một lần nếu đầu ra không đúng cấu trúc; nếu vẫn không hợp lệ, ứng dụng báo lỗi thay vì đoán nhãn. Kết quả không thay thế đánh giá của con người.
 
 ## Mã nguồn và model
 

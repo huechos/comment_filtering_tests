@@ -17,6 +17,16 @@
       </div>
       <span class="mode-badge" id="modelStatus">Chưa tải model</span>
     </header>
+    <section id="modelLoadStatus" class="model-load-status" aria-live="polite" data-state="starting">
+      <div class="model-load-heading">
+        <strong>Trạng thái model cục bộ</strong>
+        <span class="model-load-summary">Đang kết nối với máy chủ…</span>
+      </div>
+      <div class="model-load-progress" role="progressbar" aria-label="Tiến trình tải Qwen và ViSoBERT" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="model-load-progress-fill"></div>
+      </div>
+      <p class="model-load-details">Đang kiểm tra tiến trình tải model.</p>
+    </section>
     <section class="composer" aria-labelledby="inputTitle">
       <label id="inputTitle" for="messageInput">Nhập nội dung cần phân tích</label>
       <textarea id="messageInput" rows="5" maxlength="2000" placeholder="Ví dụ: Mẹ bạn có bao giờ thấy buồn vì sinh ra bạn không?"></textarea>
@@ -39,5 +49,6 @@
     <p class="privacy-note">Mô hình Qwen3-4B đã được tinh chỉnh trên dữ liệu kiểm duyệt tiếng Việt. Đây là dự đoán của mô hình, không phải kết luận tuyệt đối. Nếu model không trả về định dạng đúng, ứng dụng sẽ thử lại một lần và báo lỗi rõ ràng thay vì gán nhãn sai.</p>
   </main>
   <script type="module" src="app.js"></script>
+  <script defer src="startup.js"></script>
 </body>
 </html>

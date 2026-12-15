@@ -1,3 +1,5 @@
+"""Chạy benchmark CSV riêng cho Qwen và ViSoBERT qua model_server."""
+
 import argparse
 import csv
 import json
@@ -14,7 +16,10 @@ for output_stream in (sys.stdout, sys.stderr):
         output_stream.reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
+# Mỗi model được gọi trực tiếp riêng; kết quả đối chiếu phụ của giao diện không tính.
 MODEL_KEYS = ("qwen", "visobert")
+MODEL_NAMES = {"qwen": "Qwen", "visobert": "ViSoBERT"}
+# Nhãn chuẩn trong CSV và bảng quy đổi từ nhãn API sang nhãn chuẩn.
 VALID_LABELS = {"CLEAN", "OFFENSIVE", "HATE"}
 PREDICTION_LABELS = {
     "safe": "CLEAN",
@@ -27,10 +32,13 @@ PREDICTION_LABELS = {
 
 
 class ClassificationRequestError(Exception):
+    """Lỗi kết nối hoặc phản hồi không hợp lệ khi gọi API phân loại."""
+
     pass
 
 
 def normalize_label(label):
+    """Chuẩn hóa nhãn CSV/API về một trong CLEAN, OFFENSIVE hoặc HATE."""
     value = str(label).strip()
     upper_value = value.upper()
     if upper_value in VALID_LABELS:
@@ -39,6 +47,7 @@ def normalize_label(label):
 
 
 def load_dataset(path):
+    """Đọc và kiểm tra CSV; bắt buộc có text,label, còn id là tùy chọn."""
     rows = []
     with Path(path).open("r", encoding="utf-8-sig", newline="") as dataset:
         reader = csv.DictReader(dataset)
@@ -68,6 +77,7 @@ def load_dataset(path):
 
 
 def request_classification(base_url, model_key, text, timeout):
+    """Gửi một bình luận tới đúng một model và trả về nhãn chuẩn hóa."""
     body = json.dumps({"model": model_key, "text": text}, ensure_ascii=False).encode("utf-8")
     request = Request(
         f"{base_url.rstrip('/')}/api/classify",
@@ -98,6 +108,7 @@ def request_classification(base_url, model_key, text, timeout):
 
 
 def calculate_metrics(rows, predictions):
+    """Tính số câu đúng, tỷ lệ chính xác và kết quả theo từng nhãn."""
     total = len(rows)
     correct = 0
     errors = 0
@@ -131,9 +142,11 @@ def calculate_metrics(rows, predictions):
 
 
 def add_timing_metrics(metrics, durations):
+    """Gắn thời gian trung bình, trung vị, biên độ và thời gian sau request đầu."""
     if durations:
         metrics["average_seconds"] = statistics.mean(durations)
         metrics["first_seconds"] = durations[0]
+        # Lần gọi đầu có thể gồm thời gian nạp model; tách riêng để dễ so sánh.
         metrics["average_after_first_seconds"] = (
             statistics.mean(durations[1:]) if len(durations) > 1 else durations[0]
         )
@@ -144,6 +157,7 @@ def add_timing_metrics(metrics, durations):
 
 
 def write_results(path, rows, results):
+    """Lưu một dòng cho mỗi cặp model/bình luận, gồm nhãn và thời gian phản hồi."""
     output_path = Path(path)
     with output_path.open("w", encoding="utf-8-sig", newline="") as output:
         writer = csv.DictWriter(
@@ -178,6 +192,7 @@ def write_results(path, rows, results):
 
 
 def print_metrics(model_key, metrics):
+    """In tỷ lệ đúng tổng thể, theo nhãn và thống kê độ trễ của một model."""
     print(
         f"{model_key}: {metrics['correct']}/{metrics['total']} đúng "
         f"({metrics['accuracy'] * 100:.2f}%), lỗi API: {metrics['errors']}; "
@@ -195,6 +210,7 @@ def print_metrics(model_key, metrics):
 
 
 def main(argv=None):
+    """Đọc tham số, chạy toàn bộ CSV qua từng model rồi in/lưu báo cáo."""
     parser = argparse.ArgumentParser(
         description=(
             "Chạy từng bình luận qua riêng Qwen và ViSoBERT; "
@@ -205,6 +221,13 @@ def main(argv=None):
     parser.add_argument("--url", default="http://127.0.0.1:3000", help="Địa chỉ server model.")
     parser.add_argument("--output", default="evaluation_results.csv", help="CSV lưu từng dự đoán.")
     parser.add_argument("--timeout", type=int, default=300, help="Thời gian chờ tối đa cho mỗi dự đoán.")
+    parser.add_argument(
+        "--models",
+        nargs="+",
+        choices=MODEL_KEYS,
+        default=list(MODEL_KEYS),
+        help="Chỉ chạy một số model; mặc định chạy Qwen và ViSoBERT.",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -218,13 +241,13 @@ def main(argv=None):
         parser.error("File kết quả không được trùng với file CSV đầu vào.")
     if args.timeout <= 0:
         parser.error("--timeout phải lớn hơn 0.")
-
     print(f"Đọc {len(rows)} bình luận từ {args.csv_file}.")
-    print("Mỗi model được gọi trực tiếp riêng; kết quả Qwen đối chiếu trên giao diện không được tính.")
+    print("Mỗi model được gọi trực tiếp riêng; kết quả đối chiếu phụ trên giao diện không được tính.")
     all_results = []
     all_metrics = {}
 
-    for model_key in MODEL_KEYS:
+    # Chạy trọn tập cho từng model để so sánh độc lập trên cùng dữ liệu.
+    for model_key in args.models:
         predictions = []
         errors = []
         durations = []
@@ -248,6 +271,7 @@ def main(argv=None):
                 prediction = None
                 error = str(request_error)
                 print(f"  [{index}/{len(rows)}] LỖI API: {error}", flush=True)
+            # Đo trọn thời gian request cục bộ, bao gồm thời gian chờ model trả lời.
             duration = time.perf_counter() - started_at
             predictions.append(prediction)
             errors.append(error)
@@ -264,11 +288,12 @@ def main(argv=None):
         return 1
 
     print("\n=== KẾT QUẢ SO SÁNH ===")
-    print_metrics("Qwen", all_metrics["qwen"])
-    print_metrics("ViSoBERT", all_metrics["visobert"])
+    for model_key in args.models:
+        print_metrics(MODEL_NAMES[model_key], all_metrics[model_key])
     print(f"\nChi tiết dự đoán đã lưu tại: {saved_path}")
     return 0
 
 
 if __name__ == "__main__":
+    # Cho phép chạy trực tiếp: python evaluate_models.py test_comments_vi.csv
     raise SystemExit(main())

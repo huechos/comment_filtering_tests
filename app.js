@@ -49,7 +49,6 @@ async function analyze() {
     input.focus();
     return;
   }
-
   button.disabled = true;
   const startedAt = performance.now();
   button.textContent = "Đang phân tích… 0 giây";

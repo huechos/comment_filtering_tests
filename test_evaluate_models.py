@@ -1,6 +1,9 @@
+"""Kiểm thử các hàm chuẩn hóa nhãn và tính kết quả trong evaluate_models."""
+
 import unittest
 
 from evaluate_models import (
+    MODEL_KEYS,
     add_timing_metrics,
     calculate_metrics,
     load_dataset,
@@ -9,13 +12,21 @@ from evaluate_models import (
 
 
 class EvaluationHelperTests(unittest.TestCase):
+    """Các kiểm thử không cần gọi server hoặc tải model."""
+
     def test_normalizes_model_and_dataset_labels(self):
+        """Đảm bảo nhãn từ CSV và API được quy về cùng ba nhãn chuẩn."""
         self.assertEqual(normalize_label("CLEAN"), "CLEAN")
         self.assertEqual(normalize_label("safe"), "CLEAN")
         self.assertEqual(normalize_label("Khiếm nhã / xúc phạm"), "OFFENSIVE")
         self.assertIsNone(normalize_label("UNKNOWN"))
 
+    def test_benchmark_includes_both_local_models(self):
+        """Đảm bảo benchmark mặc định chỉ gồm Qwen và ViSoBERT cục bộ."""
+        self.assertEqual(MODEL_KEYS, ("qwen", "visobert"))
+
     def test_counts_api_errors_as_incorrect_and_reports_per_label(self):
+        """Lỗi API phải bị tính là chưa đúng và vẫn được thống kê theo lớp chuẩn."""
         rows = [
             {"expected": "CLEAN"},
             {"expected": "OFFENSIVE"},
@@ -32,6 +43,7 @@ class EvaluationHelperTests(unittest.TestCase):
         self.assertEqual(metrics["per_label"]["HATE"]["correct"], 0)
 
     def test_calculates_average_median_and_range_of_response_times(self):
+        """Kiểm tra thời gian trung bình, trung vị, lần đầu và min/max."""
         metrics = add_timing_metrics(
             calculate_metrics([{"expected": "CLEAN"}], ["CLEAN"]),
             [1.0, 2.0, 4.0],
@@ -46,4 +58,5 @@ class EvaluationHelperTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    # Cho phép chạy riêng file test này khi cần kiểm tra nhanh.
     unittest.main()

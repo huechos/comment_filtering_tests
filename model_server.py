@@ -1,4 +1,4 @@
-"""Backend cục bộ: phục vụ giao diện web và phân loại bình luận bằng hai model."""
+"""Backend cục bộ: phục vụ giao diện và phân loại bằng Qwen, ViSoBERT."""
 
 import json
 import re
@@ -17,7 +17,14 @@ MODEL_IDS = {
     "qwen": "vominhmanh/qwen3-4b-vihsd",
     "visobert": "nd-khoa/vihsd-uit-visobert-v2",
 }
-STATIC_FILES = {"index.html", "qwen.html", "visobert.html", "app.js", "styles.css"}
+STATIC_FILES = {
+    "index.html",
+    "qwen.html",
+    "visobert.html",
+    "app.js",
+    "startup.js",
+    "styles.css",
+}
 
 # Chuyển nhãn số của ViSoBERT thành nhãn giao diện.
 LABELS = {
@@ -51,12 +58,67 @@ MODELS = {}
 MODEL_LOCK = threading.Lock()
 # Tuần tự hóa inference để tránh các request cùng chiếm GPU/CPU quá mức.
 INFERENCE_LOCK = threading.Lock()
+MODEL_LOAD_STATE_LOCK = threading.Lock()
+MODEL_LOAD_STATE = {
+    "status": "starting",
+    "current_model": None,
+    "completed_models": 0,
+    "total_models": len(MODEL_IDS),
+    "error": None,
+}
 
 
-class QwenOutputError(ValueError):
-    """Lỗi khi đầu ra sinh bởi Qwen không có cấu trúc hoặc nhãn hợp lệ."""
+class ModelOutputError(ValueError):
+    """Lỗi khi model không trả về nhận định theo cấu trúc yêu cầu."""
 
-    pass
+
+class QwenOutputError(ModelOutputError):
+    """Lỗi định dạng đầu ra riêng của Qwen."""
+
+
+def parse_model_result(generated_text, model_name, error_type=ModelOutputError):
+    """Đọc JSON của model sinh và chuẩn hóa nhãn cho giao diện."""
+    output = None
+    decoder = json.JSONDecoder()
+    for start, char in enumerate(generated_text):
+        if char != "{":
+            continue
+        try:
+            output, _ = decoder.raw_decode(generated_text[start:])
+            if isinstance(output, dict):
+                break
+        except json.JSONDecodeError:
+            continue
+    if not isinstance(output, dict):
+        raise error_type(f"{model_name} không trả về JSON nhận định hợp lệ.")
+
+    label = str(output.get("label", "")).strip().upper()
+    label_map = {
+        "CLEAN": ("safe", "An toàn / trung tính"),
+        "OFFENSIVE": ("impolite", "Khiếm nhã / xúc phạm"),
+        "HATE": ("insult", "Lăng mạ / thù ghét"),
+    }
+    if label not in label_map:
+        raise error_type(f"{model_name} trả về nhãn không hỗ trợ: {label or 'trống'}.")
+    ui_label, title = label_map[label]
+    explanation = output.get("explanation")
+    if not isinstance(explanation, str) or not explanation.strip():
+        raise error_type(f"{model_name} không trả về phần giải thích.")
+    evidence = output.get("evidence", [])
+    if not isinstance(evidence, list):
+        evidence = []
+    return {
+        "label": ui_label,
+        "title": title,
+        "reason": explanation.strip(),
+        "confidence": None,
+        "evidence": [str(item) for item in evidence[:5]],
+    }
+
+
+def parse_qwen_result(generated_text):
+    """Giữ parser Qwen riêng để retry chỉ bắt lỗi định dạng do Qwen sinh."""
+    return parse_model_result(generated_text, "Qwen", QwenOutputError)
 
 
 def contextualize_coded_self_harm(text):
@@ -73,46 +135,6 @@ def contextualize_coded_self_harm(text):
         ),
     }
     return normalized_text, assessment
-
-
-def parse_qwen_result(generated_text):
-    """Đọc JSON do Qwen sinh và chuyển nhãn sang định dạng mà giao diện sử dụng."""
-    output = None
-    decoder = json.JSONDecoder()
-    for start, char in enumerate(generated_text):
-        if char != "{":
-            continue
-        try:
-            output, _ = decoder.raw_decode(generated_text[start:])
-            if isinstance(output, dict):
-                break
-        except json.JSONDecodeError:
-            continue
-    if not isinstance(output, dict):
-        raise QwenOutputError("Qwen không trả về JSON nhận định hợp lệ.")
-
-    label = str(output.get("label", "")).strip().upper()
-    label_map = {
-        "CLEAN": ("safe", "An toàn / trung tính"),
-        "OFFENSIVE": ("impolite", "Khiếm nhã / xúc phạm"),
-        "HATE": ("insult", "Lăng mạ / thù ghét"),
-    }
-    if label not in label_map:
-        raise QwenOutputError(f"Qwen trả về nhãn không hỗ trợ: {label or 'trống'}.")
-    ui_label, title = label_map[label]
-    explanation = output.get("explanation")
-    if not isinstance(explanation, str) or not explanation.strip():
-        raise QwenOutputError("Qwen không trả về phần giải thích.")
-    evidence = output.get("evidence", [])
-    if not isinstance(evidence, list):
-        evidence = []
-    return {
-        "label": ui_label,
-        "title": title,
-        "reason": explanation.strip(),
-        "confidence": None,
-        "evidence": [str(item) for item in evidence[:5]],
-    }
 
 
 def map_visobert_result(probabilities):
@@ -190,6 +212,44 @@ def load_model(model_key):
         model.eval()
         MODELS[model_key] = (tokenizer, model)
         return MODELS[model_key]
+
+
+def preload_local_models():
+    """Tải sẵn hai model cục bộ, đồng thời cập nhật tiến trình cho giao diện."""
+    with MODEL_LOAD_STATE_LOCK:
+        MODEL_LOAD_STATE.update(
+            status="loading",
+            current_model=None,
+            completed_models=0,
+            error=None,
+        )
+
+    current_model = None
+    try:
+        for model_key in MODEL_IDS:
+            current_model = model_key
+            with MODEL_LOAD_STATE_LOCK:
+                MODEL_LOAD_STATE["current_model"] = model_key
+            print(f"Đang tải model {model_key}: {MODEL_IDS[model_key]}", flush=True)
+            load_model(model_key)
+            with MODEL_LOAD_STATE_LOCK:
+                MODEL_LOAD_STATE["completed_models"] += 1
+        print("Đã tải xong các model cục bộ.", flush=True)
+    except Exception as error:
+        with MODEL_LOAD_STATE_LOCK:
+            MODEL_LOAD_STATE.update(
+                status="error",
+                current_model=current_model,
+                error=f"{current_model}: {error}",
+            )
+        raise
+    else:
+        with MODEL_LOAD_STATE_LOCK:
+            MODEL_LOAD_STATE.update(
+                status="ready",
+                current_model=None,
+                completed_models=len(MODEL_IDS),
+            )
 
 
 def _generate_qwen(tokenizer, model, text, retry=False):
@@ -385,6 +445,8 @@ def _classify(model_key, text):
 
 def classify(model_key, text):
     """Tuần tự hóa inference, sau đó gắn thông tin nhận diện model vào kết quả."""
+    if model_key not in MODEL_IDS:
+        raise ValueError("Model không hợp lệ.")
     with INFERENCE_LOCK:
         result = _classify(model_key, text)
     result["model"] = model_key
@@ -414,7 +476,16 @@ class Handler(BaseHTTPRequestHandler):
                 device = "cuda:0" if torch.cuda.is_available() else "cpu"
             except ImportError:
                 device = "cpu"
-            self._send_json(200, {"loaded": list(MODELS.keys()), "qwen_device": device})
+            with MODEL_LOAD_STATE_LOCK:
+                load_state = dict(MODEL_LOAD_STATE)
+            self._send_json(
+                200,
+                {
+                    "loaded": list(MODELS.keys()),
+                    "qwen_device": device,
+                    "model_load": load_state,
+                },
+            )
             return
 
         relative = "index.html" if path == "/" else unquote(path.lstrip("/"))
@@ -492,6 +563,12 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    # Chỉ bind vào loopback để server demo chỉ nhận kết nối từ máy đang chạy nó.
-    print(f"App running at http://{HOST}:{PORT}")
-    ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
+    # Khởi động giao diện trước để trình duyệt theo dõi tiến trình nạp model.
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    print(f"App running at http://{HOST}:{PORT}", flush=True)
+    threading.Thread(
+        target=preload_local_models,
+        name="model-preloader",
+        daemon=True,
+    ).start()
+    server.serve_forever()

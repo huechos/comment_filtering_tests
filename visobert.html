@@ -17,6 +17,16 @@
       </div>
       <span class="mode-badge" id="modelStatus">Chưa tải model</span>
     </header>
+    <section id="modelLoadStatus" class="model-load-status" aria-live="polite" data-state="starting">
+      <div class="model-load-heading">
+        <strong>Trạng thái model cục bộ</strong>
+        <span class="model-load-summary">Đang kết nối với máy chủ…</span>
+      </div>
+      <div class="model-load-progress" role="progressbar" aria-label="Tiến trình tải Qwen và ViSoBERT" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="model-load-progress-fill"></div>
+      </div>
+      <p class="model-load-details">Đang kiểm tra tiến trình tải model.</p>
+    </section>
     <section class="composer" aria-labelledby="inputTitle">
       <label id="inputTitle" for="messageInput">Nhập nội dung cần phân loại</label>
       <textarea id="messageInput" rows="5" maxlength="2000" placeholder="Ví dụ: Mẹ bạn có bao giờ thấy buồn vì sinh ra bạn không?"></textarea>
@@ -51,5 +61,6 @@
     <p class="privacy-note">Khi Qwen kiểm tra ngữ cảnh, kết quả ViSoBERT gốc vẫn được giữ lại để bạn so sánh. ViHSD có các lớp CLEAN, OFFENSIVE, HATE nên không hoàn toàn trùng với “an toàn/khiếm nhã/lăng mạ”.</p>
   </main>
   <script type="module" src="app.js"></script>
+  <script defer src="startup.js"></script>
 </body>
 </html>
