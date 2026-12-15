@@ -1,3 +1,5 @@
+"""Backend cục bộ: phục vụ giao diện web và phân loại bình luận bằng hai model."""
+
 import json
 import re
 import threading
@@ -6,6 +8,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlparse
 
 
+# Cấu hình server và danh sách tài nguyên tĩnh được phép phục vụ.
 ROOT = Path(__file__).resolve().parent
 HOST = "127.0.0.1"
 PORT = 3000
@@ -15,11 +18,16 @@ MODEL_IDS = {
     "visobert": "nd-khoa/vihsd-uit-visobert-v2",
 }
 STATIC_FILES = {"index.html", "qwen.html", "visobert.html", "app.js", "styles.css"}
+
+# Chuyển nhãn số của ViSoBERT thành nhãn giao diện.
 LABELS = {
     0: ("safe", "An toàn / trung tính"),
     1: ("impolite", "Khiếm nhã / xúc phạm"),
     2: ("insult", "Lăng mạ / thù ghét"),
 }
+
+# Chỉ xét cách viết mã trong một số cấu trúc hướng lời nói tới người nghe;
+# biểu thức thứ hai loại các câu đang hỏi, trích dẫn hoặc giải thích ký hiệu.
 CODED_SELF_HARM_REQUEST = re.compile(
     r"\b(?:bạn|ban|mày|may|mi|cậu|cau|ông|ong|bà|ba|anh|chị|chi|em)\b"
     r"[^.!?\n]{0,32}\b(?:có thể|co the|nên|nen|hãy|hay|thử|thu)\b"
@@ -28,22 +36,31 @@ CODED_SELF_HARM_REQUEST = re.compile(
     r"|\b44\s+(?:đi|di)\b",
     re.IGNORECASE,
 )
+
+# Các dấu hiệu cho thấy ký hiệu đang được thảo luận trung tính, không dùng để công kích.
 NEUTRAL_CODE_DISCUSSION = re.compile(
     r"\b(?:tiếng lóng|tieng long|từ lóng|tu long|mã số|ma so|ký hiệu|ky hieu|"
     r"ví dụ|vi du|nghĩa là gì|nghia la gi|trích dẫn|trich dan|phân tích|phan tich|"
     r"giải thích|giai thich)\b",
     re.IGNORECASE,
 )
+
+# Bộ nhớ cache model tránh nạp lại trọng số cho mỗi bình luận.
 MODELS = {}
+# Khóa tải model để nhiều request đồng thời không tạo bản sao model trong bộ nhớ.
 MODEL_LOCK = threading.Lock()
+# Tuần tự hóa inference để tránh các request cùng chiếm GPU/CPU quá mức.
 INFERENCE_LOCK = threading.Lock()
 
 
 class QwenOutputError(ValueError):
+    """Lỗi khi đầu ra sinh bởi Qwen không có cấu trúc hoặc nhãn hợp lệ."""
+
     pass
 
 
 def contextualize_coded_self_harm(text):
+    """Giải nghĩa một trường hợp mã hóa có ngữ cảnh rõ; trả về văn bản và cảnh báo."""
     if NEUTRAL_CODE_DISCUSSION.search(text) or not CODED_SELF_HARM_REQUEST.search(text):
         return text, None
     normalized_text = re.sub(r"(?<!\w)44(?!\w)", "tự tử", text)
@@ -59,6 +76,7 @@ def contextualize_coded_self_harm(text):
 
 
 def parse_qwen_result(generated_text):
+    """Đọc JSON do Qwen sinh và chuyển nhãn sang định dạng mà giao diện sử dụng."""
     output = None
     decoder = json.JSONDecoder()
     for start, char in enumerate(generated_text):
@@ -98,6 +116,7 @@ def parse_qwen_result(generated_text):
 
 
 def map_visobert_result(probabilities):
+    """Chọn lớp có xác suất cao nhất và tạo kết quả chuẩn hóa cho ViSoBERT."""
     if len(probabilities) != 3:
         raise ValueError("ViSoBERT phải trả về đúng ba xác suất.")
     index = max(range(3), key=probabilities.__getitem__)
@@ -117,6 +136,7 @@ def map_visobert_result(probabilities):
 
 
 def load_model(model_key):
+    """Nạp tokenizer và model lần đầu; dùng GPU lượng tử hóa cho Qwen nếu có CUDA."""
     if model_key not in MODEL_IDS:
         raise ValueError("Model không hợp lệ.")
     if model_key in MODELS:
@@ -173,6 +193,7 @@ def load_model(model_key):
 
 
 def _generate_qwen(tokenizer, model, text, retry=False):
+    """Tạo nhận định Qwen; lần retry dùng prompt ngắn hơn nếu JSON đầu tiên sai."""
     import torch
 
     system_prompt = (
@@ -191,11 +212,13 @@ def _generate_qwen(tokenizer, model, text, retry=False):
         "evidence (mảng trích dẫn ngắn, rỗng nếu CLEAN). Không thêm Markdown."
     )
     if retry:
+        # Khi retry, bỏ các ví dụ để giảm độ dài prompt và yêu cầu lại định dạng JSON.
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": text},
         ]
     else:
+        # Ví dụ đối chứng giúp model phân biệt công kích, câu trung tính và ký hiệu theo ngữ cảnh.
         messages = [
             {"role": "system", "content": system_prompt},
             {
@@ -330,10 +353,12 @@ def _generate_qwen(tokenizer, model, text, retry=False):
 
 
 def _classify(model_key, text):
+    """Chạy inference cho một model; đây là nơi hai quy trình phân loại tách nhánh."""
     import torch
 
     tokenizer, model = load_model(model_key)
     if model_key == "visobert":
+        # Model phân loại được cung cấp văn bản đã giải nghĩa ở trường hợp mã hóa rõ ràng.
         normalized_text, contextual_assessment = contextualize_coded_self_harm(text)
         inputs = tokenizer(normalized_text, return_tensors="pt", truncation=True, max_length=256)
         with torch.inference_mode():
@@ -351,6 +376,7 @@ def _classify(model_key, text):
     try:
         return _generate_qwen(tokenizer, model, text)
     except QwenOutputError:
+        # Thử sinh lại một lần; nếu vẫn sai định dạng, báo lỗi thay vì đoán nhãn.
         try:
             return _generate_qwen(tokenizer, model, text, retry=True)
         except QwenOutputError as error:
@@ -358,6 +384,7 @@ def _classify(model_key, text):
 
 
 def classify(model_key, text):
+    """Tuần tự hóa inference, sau đó gắn thông tin nhận diện model vào kết quả."""
     with INFERENCE_LOCK:
         result = _classify(model_key, text)
     result["model"] = model_key
@@ -366,7 +393,10 @@ def classify(model_key, text):
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Xử lý API phân loại, trạng thái model và các file giao diện tĩnh."""
+
     def _send_json(self, status, payload):
+        """Gửi phản hồi JSON UTF-8 với header chống cache."""
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -376,6 +406,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
+        """Trả trạng thái model hoặc phục vụ một file nằm trong allowlist tĩnh."""
         path = urlparse(self.path).path
         if path == "/api/status":
             try:
@@ -413,6 +444,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(content)
 
     def do_POST(self):
+        """Kiểm tra request phân loại, gọi model và trả kết quả hoặc lỗi HTTP phù hợp."""
         if urlparse(self.path).path != "/api/classify":
             self._send_json(404, {"error": "Không tìm thấy endpoint."})
             return
@@ -455,9 +487,11 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(200, result)
 
     def log_message(self, format_string, *args):
+        """Ghi log request HTTP theo định dạng gọn của ứng dụng."""
         print(f"{self.address_string()} - {format_string % args}")
 
 
 if __name__ == "__main__":
+    # Chỉ bind vào loopback để server demo chỉ nhận kết nối từ máy đang chạy nó.
     print(f"App running at http://{HOST}:{PORT}")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
