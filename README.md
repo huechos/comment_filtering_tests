@@ -18,9 +18,17 @@ Hai mô hình được tải từ Hugging Face và lưu trong cache cục bộ; 
 
 ```powershell
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
 ```
+
+`requirements.txt` đã khai báo các thư viện cần cho model, gồm `torch` và `transformers`. Nếu VS Code vẫn báo không tìm thấy hai thư viện này, hãy mở thư mục `comment_filtering_tests`, chọn **Python: Select Interpreter** trong Command Palette và chọn `.\.venv\Scripts\python.exe`, sau đó chạy lại lệnh cài đặt phía trên. Có thể kiểm tra cài đặt bằng:
+
+```powershell
+.\.venv\Scripts\python.exe -c "import torch, transformers; print(torch.__version__, transformers.__version__)"
+```
+
+Nếu vừa cài thư viện mà cảnh báo chưa mất, chạy **Developer: Reload Window** trong Command Palette để Pylance phân tích lại môi trường.
 
 Khởi động server:
 
